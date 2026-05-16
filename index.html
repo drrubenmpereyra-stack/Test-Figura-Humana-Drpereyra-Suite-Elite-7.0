@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>DFH ELITE 7.0 | TEST DE MACHOVER | DR. PEREYRA</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <style>
+        :root { 
+            --accent: #FFD700; 
+            --bg: #000; 
+            --glow: 0 0 12px #FFD700; 
+            --font: 'Courier New', monospace; 
+        }
+        body { background: var(--bg); color: #fff; font-family: var(--font); margin: 0; overflow: hidden; }
+        #app-container { width: 98vw; height: 96vh; border: 2px solid var(--accent); margin: 2vh auto; display: flex; flex-direction: column; box-shadow: var(--glow); }
+        
+        header { padding: 10px 25px; border-bottom: 1px solid #333; display: flex; justify-content: space-between; align-items: center; background: #050505; }
+        .id-bar { padding: 10px 25px; background: #0a0a0a; border-bottom: 1px solid #1a1a1a; display: grid; grid-template-columns: 2fr 0.6fr 1fr 2fr; gap: 15px; }
+        label { color: var(--accent); font-size: 8px; text-transform: uppercase; margin-bottom: 4px; display: block; }
+        input, textarea, select { background: #000; color: #fff; border: 1px solid #333; padding: 6px; font-family: var(--font); font-size: 11px; outline: none; }
+
+        #main-layout { display: grid; grid-template-columns: 200px 1fr; flex-grow: 1; overflow: hidden; }
+        .sidebar { border-right: 1px solid #333; padding: 10px; display: flex; flex-direction: column; gap: 5px; background: #050505; }
+        .btn-section { background: #000; color: #aaa; border: 1px solid #333; padding: 10px; text-align: left; cursor: pointer; font-size: 10px; }
+        .btn-active { color: var(--accent); border-color: var(--accent); box-shadow: inset 0 0 5px var(--accent); }
+
+        #workspace { padding: 20px; overflow-y: auto; }
+        .grid-eval { display: grid; grid-template-columns: 1fr 1fr; gap: 25px; }
+        
+        .upload-container { display: flex; flex-direction: column; gap: 15px; }
+        .upload-zone { border: 1px dashed #555; padding: 10px; text-align: center; background: #080808; position: relative; min-height: 140px; }
+        .preview-img { max-width: 100%; max-height: 200px; border: 1px solid var(--accent); margin-top: 5px; }
+        .btn-delete { position: absolute; top: 5px; right: 5px; background: #cc0000; color: #fff; border: none; cursor: pointer; padding: 2px 8px; font-size: 9px; }
+
+        .category-box { border: 1px solid #222; padding: 12px; background: #050505; margin-bottom: 10px; }
+        .item-row { display: flex; justify-content: space-between; align-items: center; padding: 5px 0; border-bottom: 1px solid #111; font-size: 11px; }
+        .checkbox-custom { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+
+        .footer-actions { padding: 10px 25px; border-top: 1px solid #333; display: flex; justify-content: flex-end; gap: 10px; background: #050505; }
+        .btn-action { background: transparent; color: var(--accent); border: 1px solid var(--accent); padding: 10px 20px; cursor: pointer; font-weight: bold; font-size: 11px; }
+    </style>
+</head>
+<body>
+
+<div id="app-container">
+    <header>
+        <div style="color:var(--accent); font-size:16px; font-weight:bold;">DFH ELITE 7.0 | TEST DE MACHOVER</div>
+        <div style="font-size:9px; color:#666;">DR. RUBÉN M. PEREYRA</div>
+    </header>
+
+    <div class="id-bar">
+        <div class="campo-id"><label>Paciente</label><input type="text" id="p-name"></div>
+        <div class="campo-id"><label>Edad</label><input type="number" id="p-age"></div>
+        <div class="campo-id"><label>Sexo primer dibujo</label>
+            <select id="p-order" style="width:100%">
+                <option value="Varon">Varón primero</option>
+                <option value="Mujer">Mujer primero</option>
+            </select>
+        </div>
+        <div class="campo-id"><label>Evaluador</label><input type="text" value="DR. RUBÉN M. PEREYRA" readonly></div>
+    </div>
+
+    <div id="main-layout">
+        <div class="sidebar" id="sidebar-nav"></div>
+        <div id="workspace"></div>
+    </div>
+
+    <div class="footer-actions">
+        <button class="btn-action" onclick="ejecutarAnalisisIA()">✨ INTERPRETACIÓN IA</button>
+        <button class="btn-action" style="background:#fff; color:#000;" onclick="generarInformePDF()">📥 INFORME PDF</button>
+    </div>
+</div>
+
+<script>
+    const secciones = [
+        { id: 'cabeza', nombre: 'Cabeza y Rostro', items: ['Cabeza grande', 'Cabeza pequeña', 'Ojos con pupila', 'Boca cóncava', 'Mentón acentuado'] },
+        { id: 'cuerpo', nombre: 'Tronco y Extremidades', items: ['Hombros anchos', 'Brazos pegados', 'Manos omitidas', 'Pies grandes', 'Articulaciones marcadas'] },
+        { id: 'grafismo', nombre: 'Aspectos Formales', items: ['Trazo fuerte', 'Trazo débil', 'Figura pequeña', 'Ubicación superior', 'Sombreados'] }
+    ];
+
+    let testState = {
+        data: {},
+        img1: null,
+        img2: null
+    };
+
+    secciones.forEach(s => { testState.data[s.id] = { checked: [], obs: '' }; });
+    let currentIdx = 0;
+
+    function init() { renderSidebar(); loadSection(0); }
+
+    function renderSidebar() {
+        const side = document.getElementById('sidebar-nav');
+        side.innerHTML = secciones.map((s, i) => `
+            <button class="btn-section ${i === currentIdx ? 'btn-active' : ''}" onclick="loadSection(${i})">${s.nombre}</button>
+        `).join('');
+    }
+
+    function loadSection(idx) {
+        saveCurrent();
+        currentIdx = idx;
+        renderSidebar();
+        const s = secciones[idx];
+        const d = testState.data[s.id];
+
+        document.getElementById('workspace').innerHTML = `
+            <div class="grid-eval">
+                <div>
+                    <label>INDICADORES: ${s.nombre.toUpperCase()}</label>
+                    <div class="category-box">
+                        ${s.items.map(item => `
+                            <div class="item-row">
+                                <span>${item}</span>
+                                <input type="checkbox" class="checkbox-custom" 
+                                ${d.checked.includes(item) ? 'checked' : ''} 
+                                onchange="toggleItem('${s.id}', '${item}')">
+                            </div>
+                        `).join('')}
+                    </div>
+                    <label>OBSERVACIONES</label>
+                    <textarea id="sec-obs" style="height:100px; width:100%;">${d.obs}</textarea>
+                </div>
+
+                <div class="upload-container">
+                    <label>DIBUJO ORDEN 1 (Identificación Primaria)</label>
+                    <div class="upload-zone">
+                        ${testState.img1 ? `
+                            <button class="btn-delete" onclick="deleteImg(1)">×</button>
+                            <img src="${testState.img1}" class="preview-img">
+                        ` : `
+                            <input type="file" accept="image/*" onchange="handleImg(this, 1)" style="font-size:10px; margin-top:40px;">
+                        `}
+                    </div>
+
+                    <label>DIBUJO ORDEN 2 (Identificación Secundaria)</label>
+                    <div class="upload-zone">
+                        ${testState.img2 ? `
+                            <button class="btn-delete" onclick="deleteImg(2)">×</button>
+                            <img src="${testState.img2}" class="preview-img">
+                        ` : `
+                            <input type="file" accept="image/*" onchange="handleImg(this, 2)" style="font-size:10px; margin-top:40px;">
+                        `}
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+
+    function handleImg(input, num) {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            testState['img' + num] = e.target.result;
+            loadSection(currentIdx);
+        };
+        reader.readAsDataURL(input.files[0]);
+    }
+
+    function deleteImg(num) {
+        if(confirm(`¿Eliminar dibujo ${num}?`)) {
+            testState['img' + num] = null;
+            loadSection(currentIdx);
+        }
+    }
+
+    function toggleItem(secId, item) {
+        const arr = testState.data[secId].checked;
+        const idx = arr.indexOf(item);
+        if(idx > -1) arr.splice(idx, 1);
+        else arr.push(item);
+    }
+
+    function saveCurrent() {
+        if(document.getElementById('sec-obs')) {
+            testState.data[secciones[currentIdx].id].obs = document.getElementById('sec-obs').value;
+        }
+    }
+
+    function ejecutarAnalisisIA() {
+        saveCurrent();
+        const orden = document.getElementById('p-order').value;
+        let diag = `ANÁLISIS DE IDENTIFICACIÓN:\n- El paciente dibujó primero al sexo: ${orden}.\n`;
+        // Lógica de interpretación simplificada
+        alert(diag + "\nProcediendo con interpretación de rasgos...");
+        return diag;
+    }
+
+    function generarInformePDF() {
+        saveCurrent();
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF();
+        doc.setFontSize(14); doc.text("INFORME MACHOVER ELITE 7.0", 20, 20);
+        doc.setFontSize(10); doc.text(`Paciente: ${document.getElementById('p-name').value}`, 20, 30);
+        doc.text(`Identificación Inicial: ${document.getElementById('p-order').value}`, 20, 36);
+        window.open(doc.output('bloburl'));
+    }
+
+    window.onload = init;
+</script>
+</body>
+</html>
